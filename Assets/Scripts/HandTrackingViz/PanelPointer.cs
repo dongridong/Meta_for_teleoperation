@@ -20,8 +20,18 @@ namespace HandTrackingViz
     //
     //   RAY   — a controller's aim ray hits the panel and the index trigger
     //           is pulled past TriggerPress (re-arms below TriggerRelease).
-    //           A thin line is drawn from the controller to the hit point
-    //           while the ray is over the panel, so the user can see aim.
+    //           The line and a cursor dot are drawn whenever the ray lands
+    //           anywhere NEAR the panel (NearMarginUnits around the whole
+    //           canvas), not only on a button, so the user can walk the aim
+    //           onto the small gear. The ray picks the NEAREST visible button
+    //           within RayMarginUnits, which forgives the hand jitter a 3 deg
+    //           target at 0.4 m would otherwise demand.
+    //
+    //           Aim comes from the controller's OpenXR aim pose. Its legacy
+    //           feature name is looked up per device (it is not a
+    //           CommonUsage), and the grip pose — which points tens of
+    //           degrees low on Touch controllers — is only a last resort.
+    //           Which one is in use is logged once per device.
     //
     // The hand build has hand visualization on, the controller build off —
     // that only changes what is DRAWN. Hand tracking runs in both, so poke
@@ -41,23 +51,31 @@ namespace HandTrackingViz
         private const float TriggerPress = 0.6f;
         private const float TriggerRelease = 0.3f;
         private const float RayWidth = 0.0015f;
+        private const float RayMarginUnits = 80f;   // 8 mm of aim slack around a button
+        private const float NearMarginUnits = 600f; // 6 cm around the canvas still shows the ray
+        private const float CursorSize = 0.006f;
 
         // Same filter as ControllerSampler: hand-tracking interaction profiles
         // also register as HeldInHand|Controller and must not be taken for one.
         private const InputDeviceCharacteristics HeldController =
             InputDeviceCharacteristics.HeldInHand | InputDeviceCharacteristics.Controller;
 
-        // OpenXR exposes the controller's aim pose under these names. The grip
-        // (device) pose is used when they are missing; it points less well,
-        // but still points.
-        private static readonly InputFeatureUsage<Vector3> PointerPosition = new InputFeatureUsage<Vector3>("PointerPosition");
-        private static readonly InputFeatureUsage<Quaternion> PointerRotation = new InputFeatureUsage<Quaternion>("PointerRotation");
-
         private readonly Transform trackingOrigin;
         private readonly bool[] pokeArmed = new bool[2];
         private readonly bool[] triggerHeld = new bool[2];
         private readonly LineRenderer[] rays = new LineRenderer[2];
+        private readonly Transform[] cursors = new Transform[2];
         private readonly List<InputDevice> devices = new List<InputDevice>();
+        private readonly List<InputFeatureUsage> usageScratch = new List<InputFeatureUsage>();
+
+        // Aim-pose feature names resolved per device (keyed by device name).
+        private sealed class AimUsages
+        {
+            public InputFeatureUsage<Vector3> position;
+            public InputFeatureUsage<Quaternion> rotation;
+            public bool hasAim;
+        }
+        private readonly Dictionary<string, AimUsages> aimByDevice = new Dictionary<string, AimUsages>();
         private readonly List<XRHandSubsystem> subsystems = new List<XRHandSubsystem>();
         private XRHandSubsystem handSubsystem;
 
@@ -79,28 +97,43 @@ namespace HandTrackingViz
                 line.receiveShadows = false;
                 line.enabled = false;
                 rays[i] = line;
+
+                var dot = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                dot.name = i == 0 ? "PanelCursor_Left" : "PanelCursor_Right";
+                Object.Destroy(dot.GetComponent<Collider>());
+                dot.transform.SetParent(rayParent, false);
+                dot.transform.localScale = Vector3.one * CursorSize;
+                var renderer = dot.GetComponent<MeshRenderer>();
+                renderer.sharedMaterial = mat;
+                renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                renderer.receiveShadows = false;
+                dot.SetActive(false);
+                cursors[i] = dot.transform;
             }
         }
 
         /// <param name="plane">The panel canvas; its forward axis points away from the eye.</param>
         /// <param name="buttons">Candidates; hidden ones are skipped.</param>
-        /// <param name="isOverPanel">Whether a world point lies on a visible part of the panel.</param>
-        public void Update(Transform plane, IReadOnlyList<PanelButton> buttons,
-                           System.Func<Vector3, bool> isOverPanel)
+        public void Update(RectTransform plane, IReadOnlyList<PanelButton> buttons)
         {
             for (int b = 0; b < buttons.Count; b++)
                 buttons[b].SetHovered(false);
 
             UpdatePoke(0, plane, buttons);
             UpdatePoke(1, plane, buttons);
-            UpdateRay(0, InputDeviceCharacteristics.Left, plane, buttons, isOverPanel);
-            UpdateRay(1, InputDeviceCharacteristics.Right, plane, buttons, isOverPanel);
+            UpdateRay(0, InputDeviceCharacteristics.Left, plane, buttons);
+            UpdateRay(1, InputDeviceCharacteristics.Right, plane, buttons);
         }
 
         public void HideRays()
         {
-            rays[0].enabled = false;
-            rays[1].enabled = false;
+            for (int i = 0; i < 2; i++) HideRay(i);
+        }
+
+        private void HideRay(int side)
+        {
+            rays[side].enabled = false;
+            cursors[side].gameObject.SetActive(false);
         }
 
         // ---------------------------------------------------------------- poke
@@ -162,13 +195,13 @@ namespace HandTrackingViz
 
         // ----------------------------------------------------------------- ray
 
-        private void UpdateRay(int side, InputDeviceCharacteristics hand, Transform plane,
-                               IReadOnlyList<PanelButton> buttons, System.Func<Vector3, bool> isOverPanel)
+        private void UpdateRay(int side, InputDeviceCharacteristics hand, RectTransform plane,
+                               IReadOnlyList<PanelButton> buttons)
         {
             LineRenderer line = rays[side];
             if (!TryGetController(hand, out InputDevice device, out Vector3 origin, out Vector3 direction))
             {
-                line.enabled = false;
+                HideRay(side);
                 triggerHeld[side] = false;
                 return;
             }
@@ -182,25 +215,35 @@ namespace HandTrackingViz
             float dist = denom > 1e-4f ? Vector3.Dot(plane.position - origin, plane.forward) / denom : -1f;
             if (dist <= 0f || dist > RayMaxDistance)
             {
-                line.enabled = false;
+                HideRay(side);
                 return;
             }
 
             Vector3 point = origin + direction * dist;
-            if (!isOverPanel(point))
+            if (!NearCanvas(plane, point))
             {
-                line.enabled = false;
+                HideRay(side);
                 return;
             }
 
             line.enabled = true;
             line.SetPosition(0, origin);
             line.SetPosition(1, point);
+            cursors[side].gameObject.SetActive(true);
+            cursors[side].position = point;
 
-            PanelButton hit = Hit(buttons, point, 0f);
+            PanelButton hit = Nearest(buttons, point, RayMarginUnits);
             if (hit == null) return;
             hit.SetHovered(true);
             if (pressedNow) hit.Click();
+        }
+
+        private static bool NearCanvas(RectTransform canvas, Vector3 world)
+        {
+            Vector3 local = canvas.InverseTransformPoint(world);
+            Rect r = canvas.rect;
+            return local.x >= r.xMin - NearMarginUnits && local.x <= r.xMax + NearMarginUnits
+                && local.y >= r.yMin - NearMarginUnits && local.y <= r.yMax + NearMarginUnits;
         }
 
         private bool TryGetController(InputDeviceCharacteristics hand, out InputDevice device,
@@ -223,8 +266,13 @@ namespace HandTrackingViz
             if (!found) return false;
             if (!device.TryGetFeatureValue(CommonUsages.isTracked, out bool tracked) || !tracked) return false;
 
-            if (!(device.TryGetFeatureValue(PointerPosition, out Vector3 pos) &&
-                  device.TryGetFeatureValue(PointerRotation, out Quaternion rot)))
+            AimUsages aim = ResolveAim(device);
+            Vector3 pos = default;
+            Quaternion rot = default;
+            bool gotAim = aim.hasAim
+                && device.TryGetFeatureValue(aim.position, out pos)
+                && device.TryGetFeatureValue(aim.rotation, out rot);
+            if (!gotAim)
             {
                 if (!(device.TryGetFeatureValue(CommonUsages.devicePosition, out pos) &&
                       device.TryGetFeatureValue(CommonUsages.deviceRotation, out rot)))
@@ -241,7 +289,63 @@ namespace HandTrackingViz
             return true;
         }
 
+        // Finds the device's aim-pose features by name (any Vector3 / Quaternion
+        // usage whose name contains "pointer", e.g. PointerPosition). Done once
+        // per device and logged, so a headset log shows whether the ray uses
+        // the aim pose or falls back to the grip pose.
+        private AimUsages ResolveAim(InputDevice device)
+        {
+            string key = device.name ?? "";
+            if (aimByDevice.TryGetValue(key, out AimUsages cached)) return cached;
+
+            var aim = new AimUsages();
+            bool hasPos = false, hasRot = false;
+            usageScratch.Clear();
+            if (device.TryGetFeatureUsages(usageScratch))
+            {
+                foreach (InputFeatureUsage u in usageScratch)
+                {
+                    if (u.name.IndexOf("pointer", System.StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    if (!hasPos && u.type == typeof(Vector3)) { aim.position = u.As<Vector3>(); hasPos = true; }
+                    else if (!hasRot && u.type == typeof(Quaternion)) { aim.rotation = u.As<Quaternion>(); hasRot = true; }
+                }
+            }
+            aim.hasAim = hasPos && hasRot;
+            aimByDevice[key] = aim;
+
+            if (aim.hasAim)
+                Debug.Log($"[PanelPointer] '{key}': ray uses aim pose ({aim.position.name}, {aim.rotation.name}).");
+            else
+            {
+                var names = new System.Text.StringBuilder();
+                foreach (InputFeatureUsage u in usageScratch) names.Append(u.name).Append(' ');
+                Debug.LogWarning($"[PanelPointer] '{key}': no aim pose found, ray falls back to the grip pose. " +
+                                 $"Features: {names}");
+            }
+            return aim;
+        }
+
         // ------------------------------------------------------------- helpers
+
+        /// <summary>The visible button closest to a point, within marginUnits of its edge.</summary>
+        private static PanelButton Nearest(IReadOnlyList<PanelButton> buttons, Vector3 world, float marginUnits)
+        {
+            PanelButton best = null;
+            float bestDistance = marginUnits;
+            for (int i = 0; i < buttons.Count; i++)
+            {
+                PanelButton b = buttons[i];
+                if (!b.Visible) continue;
+                float d = b.DistanceUnits(world);
+                if (d <= bestDistance)
+                {
+                    best = b;
+                    bestDistance = d;
+                    if (d == 0f) break;
+                }
+            }
+            return best;
+        }
 
         private static PanelButton Hit(IReadOnlyList<PanelButton> buttons, Vector3 world, float margin)
         {

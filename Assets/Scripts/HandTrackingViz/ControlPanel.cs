@@ -77,9 +77,7 @@ namespace HandTrackingViz
         private PanelButton gearButton;
         private RectTransform gearIcon;
         private RectTransform rows;
-        private Image rowsPlate;
         private RectTransform keypad;
-        private Image keypadPlate;
 
         private PanelToggle ipToggle;
         private PanelToggle viewToggle;
@@ -166,7 +164,7 @@ namespace HandTrackingViz
         private void BuildRows()
         {
             rows = PanelUi.Rect("Panel", canvasRect, new Vector2(0f, RowsBottom), new Vector2(Width, RowsHeight));
-            rowsPlate = PanelUi.Box("Plate", rows, Vector2.zero, rows.sizeDelta, PlateColor, 70f);
+            PanelUi.Box("Plate", rows, Vector2.zero, rows.sizeDelta, PlateColor, 70f);
 
             // IP on top, 3D view below.
             float ipY = 20f + RowHeight + 20f, viewY = 20f;
@@ -192,7 +190,7 @@ namespace HandTrackingViz
             // below it: its bottom edge is the canvas bottom.
             keypad = PanelUi.Rect("Keypad", rows, new Vector2((Width - KeypadWidth) * 0.5f, -RowsBottom),
                                   new Vector2(KeypadWidth, KeypadHeight));
-            keypadPlate = PanelUi.Box("KeypadPlate", keypad, Vector2.zero, keypad.sizeDelta, PlateColor, 70f);
+            PanelUi.Box("KeypadPlate", keypad, Vector2.zero, keypad.sizeDelta, PlateColor, 70f);
 
             hintText = PanelUi.Label("Hint", keypad, new Vector2(40f, 1310f), new Vector2(720f, 130f),
                                      46f, TextAlignmentOptions.Left, TextDim, HintText, minFontSize: 30f);
@@ -245,7 +243,7 @@ namespace HandTrackingViz
 
         private void Update()
         {
-            pointer.Update(canvasRect, buttons, IsOverPanel);
+            pointer.Update(canvasRect, buttons);
 
             float dt = Time.unscaledDeltaTime;
             ipToggle.Tick(dt);
@@ -262,19 +260,6 @@ namespace HandTrackingViz
 
             if (ipToggle.On && Time.unscaledTime >= nextIpRefresh)
                 RefreshIpValue();
-        }
-
-        private bool IsOverPanel(Vector3 world)
-        {
-            return Contains(gearButton.Rect, world)
-                || (rows.gameObject.activeSelf && Contains(rowsPlate.rectTransform, world))
-                || (keypad.gameObject.activeInHierarchy && Contains(keypadPlate.rectTransform, world));
-        }
-
-        private static bool Contains(RectTransform rt, Vector3 world)
-        {
-            Vector3 local = rt.InverseTransformPoint(world);
-            return rt.rect.Contains(new Vector2(local.x, local.y));
         }
 
         private void ToggleOpen()

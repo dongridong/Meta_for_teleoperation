@@ -243,6 +243,19 @@ namespace HandTrackingViz
                 && local.y >= r.yMin - marginUnits && local.y <= r.yMax + marginUnits;
         }
 
+        /// <summary>
+        /// How far a world point (projected onto the button's plane) lies outside
+        /// the button, in layout units; 0 when inside.
+        /// </summary>
+        public float DistanceUnits(Vector3 worldPoint)
+        {
+            Vector3 local = Rect.InverseTransformPoint(worldPoint);
+            Rect r = Rect.rect;
+            float dx = Mathf.Max(r.xMin - local.x, 0f, local.x - r.xMax);
+            float dy = Mathf.Max(r.yMin - local.y, 0f, local.y - r.yMax);
+            return Mathf.Sqrt(dx * dx + dy * dy);
+        }
+
         public void Click()
         {
             float now = Time.unscaledTime;
