@@ -30,7 +30,8 @@ One line carries the whole device state:
     ],
     "body": { "tracked": true, "fidelity": "high", "confidence": 0.97,
               "joints": [ { "i": 0, "valid": true,
-                            "position": [x,y,z], "rotation": [x,y,z,w] }, ... x18 ] }
+                            "position": [x,y,z], "rotation": [x,y,z,w] }, ... x18 ] },
+    "mode": { "state": "normal", "seq": 0 }
   }
 
 Hands vs controllers vs body: all three are INDEPENDENT, not a mode switch. Any
@@ -107,6 +108,7 @@ def run_once(args) -> None:
 
         buf = b""
         received = 0
+        last_mode_seq: Optional[int] = None
         last_log = time.monotonic()
 
         while True:
@@ -129,6 +131,17 @@ def run_once(args) -> None:
                     received += 1
                 except (UnicodeDecodeError, json.JSONDecodeError) as exc:
                     print(f"[subscriber] bad line: {exc}")
+                    continue
+
+                # Voice command: checked on EVERY frame (not just the printed
+                # one) so a command is never missed. seq moves once per accepted
+                # command, even when it repeats the current state.
+                mode = latest.get("mode") or {}
+                seq = mode.get("seq")
+                if seq is not None and seq != last_mode_seq:
+                    if last_mode_seq is not None:
+                        print(f"[subscriber] MODE -> {mode.get('state')} (seq {seq})")
+                    last_mode_seq = seq
 
             now = time.monotonic()
             if latest is not None and now - last_log >= args.print_every:
@@ -145,7 +158,8 @@ def format_packet(pkt: dict, rate: float) -> str:
     header = (
         f"rate={rate:6.1f} Hz  "
         f"frame={pkt.get('frame', '?'):>7}  "
-        f"hmd={fmt_xyz(hmd_position(pkt.get('hmd')))}"
+        f"hmd={fmt_xyz(hmd_position(pkt.get('hmd')))}  "
+        f"mode={(pkt.get('mode') or {}).get('state', '?')}"
     )
     hand_line = (
         f"  hands  L={hand_flag(hands.get('left'))} palm={fmt_xyz(pose_position(hands.get('left'), 'palm'))}"

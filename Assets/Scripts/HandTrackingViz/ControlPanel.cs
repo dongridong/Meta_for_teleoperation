@@ -13,6 +13,7 @@ namespace HandTrackingViz
     //
     //        (gear)          <- always visible; opens / closes the panel
     //       o o o  o         <- StatusIndicator dots (not drawn here)
+    //     state: Normal      <- StatusIndicator state line (not drawn here)
     //   [ IP       ... ]     <- panel, hidden until the gear is pressed
     //   [ 3D view  ... ]
     //      [keypad]          <- only while editing the 3D-view source
@@ -48,8 +49,10 @@ namespace HandTrackingViz
         private const float Width = 1900f;
         private const float KeypadWidth = 800f, KeypadHeight = 1460f;
         private const float RowsBottom = 1480f, RowsHeight = 540f, RowHeight = 240f;
-        private const float DotsY = 2140f;              // where StatusIndicator's row lands
-        private const float GearSize = 200f, GearCenterY = 2370f;
+        // Where StatusIndicator's row lands: above the panel by the state line's
+        // drop plus the original 12 mm gap, so the state line sits between them.
+        private const float DotsY = 2140f + StatusIndicator.StateLineDrop / MetersPerUnit;
+        private const float GearSize = 200f, GearCenterY = DotsY + 230f;
         private const float Height = GearCenterY + GearSize * 0.5f;
 
         private static readonly Color PlateColor = new Color(0.07f, 0.08f, 0.10f, 0.82f);

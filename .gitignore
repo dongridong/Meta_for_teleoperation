@@ -72,3 +72,9 @@ local.properties
 !.env.example
 secrets.json
 google-services.json
+
+# Vosk voice commands: large binaries fetched per machine (see SETUP.md §8)
+Assets/StreamingAssets/Vosk/*.zip
+Assets/StreamingAssets/Vosk/*.zip.meta
+Assets/Plugins/Android/libs/arm64-v8a/libvosk.so
+Assets/Plugins/Android/libs/arm64-v8a/libvosk.so.meta

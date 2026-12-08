@@ -345,6 +345,9 @@ def build_frame(model: BodyModel, t: float, frame_index: int) -> dict:
                 for i in range(BODY_JOINT_COUNT)
             ],
         },
+        # Voice-command mode: pretend the operator says a command every 10 s,
+        # alternating normal -> box -> normal ...
+        "mode": {"state": "box" if int(t // 10) % 2 else "normal", "seq": int(t // 10)},
     }
 
 

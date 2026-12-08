@@ -52,6 +52,9 @@ namespace HandTrackingViz
     ///     third independent source on the same footing as hands and controllers.
     ///     Its joints stop at the wrist twist because the hands are already
     ///     published in full detail under "hands".
+    ///   - mode is the operator mode switched by voice ("hey why" + "normal" /
+    ///     "box", see VoiceCommandListener): {"state": "normal"|"box", "seq": n},
+    ///     present in every frame; seq counts accepted voice commands.
     ///   - Untracked HMD -> {"tracked": false}; a landmark, palm or controller
     ///     pose with "valid": false omits its position/rotation.
     ///   - Floats are formatted "0.######" (&lt;=6 decimals, InvariantCulture).
@@ -113,6 +116,13 @@ namespace HandTrackingViz
                  "source, whose IP is entered on a keypad). Both start off. Poke with a " +
                  "fingertip or point a controller and pull the trigger.")]
         public bool showControlPanel = true;
+
+        [Header("Voice commands")]
+        [Tooltip("Listen for \"hey why\" + \"normal\" / \"box\" (offline, Vosk) and switch the " +
+                 "operator mode shown under the status dots and published as \"mode\". Needs " +
+                 "libvosk.so and the model zip — see SETUP.md. Turning this off keeps \"mode\" " +
+                 "in the stream, fixed at normal.")]
+        public bool enableVoiceCommands = true;
 
         [Header("Debug")]
         public bool logPublishCount = false;
@@ -181,6 +191,8 @@ namespace HandTrackingViz
                 m_StatusHud = StatusIndicator.Attach(hmdCamera.transform);
             if (showControlPanel && hmdCamera != null)
                 ControlPanel.Attach(hmdCamera, trackingOrigin, port);
+            if (enableVoiceCommands && GetComponent<VoiceCommandListener>() == null)
+                gameObject.AddComponent<VoiceCommandListener>();
         }
 
         void OnEnable()
@@ -450,6 +462,12 @@ namespace HandTrackingViz
             // consumer that only reads hands/controllers is unaffected.
             sb.Append("\"body\":");
             AppendBody(sb, m_Body);
+            sb.Append(',');
+
+            // mode: the operator mode switched by voice. Last, for the same
+            // reason as body — every earlier field keeps its position.
+            sb.Append("\"mode\":{\"state\":\"").Append(OperatorState.WireName(OperatorState.Mode))
+              .Append("\",\"seq\":").Append(OperatorState.Seq.ToString(Inv)).Append('}');
 
             sb.Append('}');
             sb.Append('\n');   // NDJSON line terminator

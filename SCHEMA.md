@@ -5,6 +5,30 @@
 Wire format of the stream the headset sends.
 **One line = one UTF-8 JSON object = one frame** (`\n`-terminated, NDJSON).
 
+## Transport
+
+| Item | Value |
+| --- | --- |
+| Protocol | **TCP server** — the headset opens the port; the PC connects to `tcp://<headset-ip>:5555` |
+| Port | `5555` (configurable in the Inspector) |
+| Format | **NDJSON** — one JSON object per line, `\n`-terminated, UTF-8 |
+| Rate | **Every render frame** (Quest ≈ 72 Hz). Cap with `maxPublishHz > 0` (default 0 = uncapped) |
+| Semantics | **Latest-value broadcast** — a background send thread writes only the most recent frame to every connected client. A slow client never stalls the stream, and broken clients are dropped automatically |
+| Delivery guarantee | Frames where nothing is tracked are still published (marked `tracked: false`), never skipped |
+
+The publisher (`PoseFramePublisher`) is already wired into the scene as the
+`PosePublisher` object in `SampleScene`, so no manual setup is needed — a
+freshly built APK starts streaming immediately. The required permissions
+(`INTERNET`, `com.oculus.permission.HAND_TRACKING`,
+`com.oculus.permission.BODY_TRACKING`) are injected into the manifest
+automatically at build time.
+
+| Inspector switch (on `PosePublisher`) | Effect |
+| --- | --- |
+| `publishBody` | Off → `body` stays as `tracked: false` (shape unchanged) |
+| `enableVoiceCommands` | Off → no voice recognition, `mode` stays `normal` |
+| `showControlPanel` | Off → no gear panel on the headset |
+
 ## Common conventions
 
 | Item | Value |
@@ -74,7 +98,8 @@ Wire format of the stream the headset sends.
       { "i": 0, "valid": true, "position": [0, 0, 0], "rotation": [0, 0, 0, 1] }
       /* … 18 entries, i = 0..17 … */
     ]
-  }
+  },
+  "mode": { "state": "normal", "seq": 0 }
 }
 ```
 
@@ -271,6 +296,28 @@ Parent → child, for a receiver that wants to draw or rig the skeleton:
 - Even if body sampling is turned off in the app settings (`publishBody = false`),
   the `body` field does not disappear — it is reported as `tracked: false`.
   **The schema shape is always the same.**
+
+---
+
+## `mode` — operator mode (voice command)
+
+The mode the operator selected by voice on the headset. Present in **every
+frame**, so a receiver that connects late still knows the current mode.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `state` | `"normal"` \| `"box"` | Current mode. `"normal"` = default (평시), `"box"` = box handling. Starts at `"normal"` on every launch |
+| `seq` | int | Number of voice commands accepted since launch. Goes up by 1 on every command, **including one that names the mode already in effect** |
+
+- Command: say **"hey why"** (헤이 와이), then within 5 s **"normal"** or **"box"**.
+  "hey why box" in one breath also works. A command word without the wake
+  phrase is ignored.
+- React to a **command** by watching `seq` change; react to the **state** by
+  reading `state`. A receiver that only cares about the state can ignore `seq`.
+- The headset shows the same value under the status dots: `state: Normal` /
+  `state: BOX handling`.
+- Voice recognition runs offline on the headset (Vosk). If it is off or
+  unavailable, `mode` is still sent and stays `{"state": "normal", "seq": 0}`.
 
 ---
 

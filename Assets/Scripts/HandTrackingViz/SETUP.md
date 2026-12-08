@@ -109,3 +109,47 @@ publishes the hands identically in both builds.
 
 To reuse for publishing later: call `HandLandmarkProvider.TryUpdate(side, trackingOrigin, frame)`
 and read `frame.positions` / `frame.rotations` / `frame.palmPose` — no rendering involved.
+
+---
+
+## 8. Voice commands (Vosk, offline)
+
+`VoiceCommandListener` switches the operator mode by voice: say **"hey why"** (헤이 와이), then
+within 5 s **"normal"** or **"box"** ("hey why box" in one breath works too). The mode is shown under
+the status dots (`state: Normal` / `state: BOX handling`) and published as `"mode"` in every frame
+(SCHEMA.md). `PoseFramePublisher` adds the listener at runtime (`enableVoiceCommands`); add the
+component to its GameObject yourself to change the phrases or the model in the Inspector.
+
+Recognition runs entirely on the headset with [Vosk](https://alphacephei.com/vosk/). Two files are
+needed and are **not in the repo** (`.gitignore`d — they are large binaries):
+
+| File | Put it at | Where it comes from |
+| --- | --- | --- |
+| `libvosk.so` (arm64) | `Assets/Plugins/Android/libs/arm64-v8a/libvosk.so` | Maven Central `com.alphacephei:vosk-android` AAR (e.g. `vosk-android-0.3.47.aar`) — it is a zip; take `jni/arm64-v8a/libvosk.so` |
+| `vosk-model-small-en-us-0.15.zip` (~40 MB) | `Assets/StreamingAssets/Vosk/` — **keep it zipped** | <https://alphacephei.com/vosk/models> |
+
+```bash
+# from the project root
+mkdir -p Assets/Plugins/Android/libs/arm64-v8a Assets/StreamingAssets/Vosk
+curl -LO https://repo1.maven.org/maven2/com/alphacephei/vosk-android/0.3.47/vosk-android-0.3.47.aar
+unzip -j vosk-android-0.3.47.aar jni/arm64-v8a/libvosk.so -d Assets/Plugins/Android/libs/arm64-v8a/
+curl -L -o Assets/StreamingAssets/Vosk/vosk-model-small-en-us-0.15.zip \
+  https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
+```
+
+Then in Unity select `libvosk.so` and check the Inspector: **Android** ticked, **CPU = ARM64**.
+
+Notes:
+
+- The English model is used on purpose: "헤이 와이" is "hey why" to it, and "normal" / "box" are
+  ordinary English words. Recognition is limited to a grammar of exactly these phrases, so ordinary
+  speech does not trigger anything. For a Korean model (`vosk-model-small-ko-0.22`), set
+  `modelZip` and the phrases in the Inspector; every word must be in that model's vocabulary.
+- The model is unpacked to `persistentDataPath` on first launch (a few seconds, `voice: unpacking
+  model` under the dots). Changing `modelZip` unpacks the new one.
+- The microphone permission (`RECORD_AUDIO`) is added to the manifest by Unity and asked for at
+  first launch.
+- In the Editor voice is off (`voice: headset only`). When something is missing on the headset the
+  line under the dots says why — e.g. `voice off: libvosk.so missing`,
+  `voice off: model missing: StreamingAssets/Vosk/...` — and the stream keeps running with
+  `"mode": {"state": "normal", "seq": 0}`.

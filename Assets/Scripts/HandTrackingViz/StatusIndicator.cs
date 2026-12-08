@@ -1,3 +1,4 @@
+using TMPro;
 using UnityEngine;
 
 namespace HandTrackingViz
@@ -21,6 +22,14 @@ namespace HandTrackingViz
     //
     // The dots are tiny spheres parented to the HMD camera (head-locked), so
     // they need no billboarding and stay in the corner of the view.
+    //
+    // Directly below the dots is the operator-mode line, always visible:
+    //
+    //   state: Normal          (OperatorMode.Normal)
+    //   state: BOX handling    (OperatorMode.Box)
+    //
+    // followed by a short voice-pipeline note when there is one ("listening..."
+    // after the wake phrase, or why voice commands are off).
     // ====================================================================
     public sealed class StatusIndicator : MonoBehaviour
     {
@@ -34,6 +43,10 @@ namespace HandTrackingViz
         /// <summary>Centre of the dot row in the camera's local x/y (m):
         /// horizontally centred, ~10 deg above the line of sight.</summary>
         public static readonly Vector2 RowCenter = new Vector2(0f, 0.072f);
+
+        /// <summary>How far (m) below the dot row the state line is centred.
+        /// ControlPanel leaves room for it between the dots and its panel.</summary>
+        public const float StateLineDrop = 0.012f;
 
         // Same angular size as the original 0.5 m layout (scaled by 0.8).
         private const float DotDiameter = 0.004f;
@@ -50,6 +63,15 @@ namespace HandTrackingViz
         private readonly bool[] states = new bool[DotCount];
         private Material greenMat;
         private Material redMat;
+
+        // State line: a small world-space canvas on the same plane as the dots.
+        private const float MetersPerUnit = 0.0001f;    // 1 layout unit = 0.1 mm, as ControlPanel
+        private const float LineHeight = 120f, LineFont = 70f, PlatePad = 50f;
+        private static readonly Color PlateColor = new Color(0.07f, 0.08f, 0.10f, 0.70f);
+        private static readonly Color NormalColor = Color.white;
+        private static readonly Color BoxColor = new Color(1f, 0.72f, 0.18f);
+        private TextMeshProUGUI stateLabel;
+        private RectTransform statePlate;
 
         // Creates the HUD as a head-locked child of the HMD camera.
         public static StatusIndicator Attach(Transform hmdCamera)
@@ -86,6 +108,58 @@ namespace HandTrackingViz
                 dots[i] = sphere.GetComponent<Renderer>();
                 dots[i].sharedMaterial = redMat;   // pessimistic until first update
             }
+
+            BuildStateLine();
+            OperatorState.Changed += RefreshStateLine;
+            VoiceCommandListener.StatusChanged += RefreshStateLine;
+            RefreshStateLine();
+        }
+
+        private void OnDestroy()
+        {
+            OperatorState.Changed -= RefreshStateLine;
+            VoiceCommandListener.StatusChanged -= RefreshStateLine;
+        }
+
+        private void BuildStateLine()
+        {
+            var go = new GameObject("StateLine", typeof(RectTransform));
+            var rt = (RectTransform)go.transform;
+            rt.SetParent(transform, false);
+            var canvas = go.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.sizeDelta = new Vector2(1900f, LineHeight);
+            rt.localPosition = new Vector3(RowCenter.x, RowCenter.y - StateLineDrop, Distance);
+            rt.localRotation = Quaternion.identity;
+            rt.localScale = Vector3.one * MetersPerUnit;
+
+            // Pill behind the text so it reads over passthrough; resized to the
+            // text in RefreshStateLine.
+            var plate = PanelUi.Box("Plate", rt, Vector2.zero, new Vector2(0f, LineHeight), PlateColor, LineHeight * 0.5f);
+            statePlate = plate.rectTransform;
+
+            stateLabel = PanelUi.Label("Text", rt, Vector2.zero, rt.sizeDelta, LineFont,
+                                       TextAlignmentOptions.Center, NormalColor);
+        }
+
+        private void RefreshStateLine()
+        {
+            if (stateLabel == null) return;
+            OperatorMode mode = OperatorState.Mode;
+            string text = "state: " + OperatorState.DisplayName(mode);
+            string note = VoiceCommandListener.StatusLine;
+            if (!string.IsNullOrEmpty(note))
+            {
+                string noteColor = VoiceCommandListener.IsArmed ? "#6CD4FF" : "#B4B8C0";
+                text += $"  <size=75%><color={noteColor}>{note}</color></size>";
+            }
+            stateLabel.text = text;
+            stateLabel.color = mode == OperatorMode.Box ? BoxColor : NormalColor;
+
+            float width = stateLabel.GetPreferredValues(text).x + PlatePad * 2f;
+            statePlate.sizeDelta = new Vector2(width, LineHeight);
+            statePlate.anchoredPosition = new Vector2((1900f - width) * 0.5f, 0f);
         }
 
         private static Material MakeUnlit(Color c)
