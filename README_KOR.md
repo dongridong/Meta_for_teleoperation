@@ -15,6 +15,7 @@ Meta Quest (APK)  ──TCP :5555 (NDJSON)──▶  PC (subscriber / 로봇 제
 | --- | --- |
 | Unity `6000.2.12f1` + Android Build Support | Unity Hub로 설치 (JDK/SDK/NDK 포함) |
 | `adb` | `sudo apt install adb` |
+| Vosk 파일 *(선택, 음성용)* | 레포에 없음 — [받는 방법](Assets/Scripts/HandTrackingViz/SETUP.md#8-voice-commands-vosk-offline). 없으면 음성 명령만 꺼진다 |
 
 ```bash
 # 1. 두 APK 빌드
@@ -28,9 +29,7 @@ adb install -r Build/Meta_with_controllers.apk   # "Meta with controller"
 python Tools/subscriber.py --host <헤드셋IP> --port 5555
 ```
 
-두 APK는 나란히 설치되고 **보내는 데이터도 동일**하다. 컨트롤러 빌드는 헤드셋 화면에
-손 스켈레톤만 그리지 않는다. 헤드셋 IP는 헤드셋의 톱니바퀴 패널에서 **IP** 스위치를
-켜면 보인다. 첫 실행 때 손·바디 트래킹 권한을 허용한다.
+<sub>\*\* 첫 실행 때 손·바디 트래킹 권한을 허용한다.</sub>
 
 ## 데이터 스키마
 
@@ -45,21 +44,6 @@ python Tools/subscriber.py --host <헤드셋IP> --port 5555
 
 **→ 전송 방식, 좌표계, 전체 필드: [SCHEMA_KOR.md](SCHEMA_KOR.md)** — Galaxy_with_hands
 스키마의 상위 집합이라 같은 수신 코드를 두 헤드셋에 그대로 쓸 수 있다.
-
-## 코드 구성
-
-| 파일 | 역할 |
-| --- | --- |
-| `PoseFramePublisher.cs` | TCP 서버, 프레임별 송신 루프 |
-| `PoseSnapshot.cs` | 프레임 → JSON |
-| `HandLandmarkProvider.cs` | 손 21 landmark |
-| `BodyTrackingFeature.cs` · `BodyLandmarkProvider.cs` | 상체 18관절 (OpenXR) |
-| `ControllerSampler.cs` | 컨트롤러 pose / 버튼 |
-| `VoiceCommandListener.cs` · `OperatorMode.cs` | 음성 모드 전환 (Vosk) |
-| `ControlPanel.cs` · `RemoteView.cs` | 톱니바퀴 패널, 3D view |
-| `ZedStream/*` | WHEP 수신, 스테레오 패널 / 어안 돔 |
-| `Editor/BuildAndroid.cs` | 빌드 진입점 |
-| `Tools/subscriber.py` · `skeleton_viewer.py` · `mock_publisher.py` | 수신, 3D 검증, 가상 헤드셋 |
 
 ## 더 보기
 

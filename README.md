@@ -15,6 +15,7 @@ Meta Quest (APK)  ──TCP :5555 (NDJSON)──▶  PC (subscriber / robot cont
 | --- | --- |
 | Unity `6000.2.12f1` + Android Build Support | Install via Unity Hub (bundles JDK/SDK/NDK) |
 | `adb` | `sudo apt install adb` |
+| Vosk files *(optional, for voice)* | Not in the repo — [how to get them](Assets/Scripts/HandTrackingViz/SETUP.md#8-voice-commands-vosk-offline). Without them only voice commands are off |
 
 ```bash
 # 1. Build both APKs
@@ -28,9 +29,7 @@ adb install -r Build/Meta_with_controllers.apk   # "Meta with controller"
 python Tools/subscriber.py --host <headset-ip> --port 5555
 ```
 
-The two APKs install side by side and stream **identical data**; the controller
-build only hides the on-headset hand skeleton. The headset IP is shown by the **IP** switch on the gear panel in the headset.
-Allow the hand / body tracking permissions on first launch.
+<sub>\*\* Allow the hand / body tracking permissions on first launch.</sub>
 
 ## Data schema
 
@@ -45,21 +44,6 @@ One line = one JSON frame:
 
 **→ Transport, coordinates and every field: [SCHEMA.md](SCHEMA.md)** — a superset of
 Galaxy_with_hands, so the same receiver works for both headsets.
-
-## Code map
-
-| File | Role |
-| --- | --- |
-| `PoseFramePublisher.cs` | TCP server, per-frame send loop |
-| `PoseSnapshot.cs` | Frame → JSON |
-| `HandLandmarkProvider.cs` | 21 hand landmarks |
-| `BodyTrackingFeature.cs` · `BodyLandmarkProvider.cs` | 18 upper-body joints (OpenXR) |
-| `ControllerSampler.cs` | Controller pose / buttons |
-| `VoiceCommandListener.cs` · `OperatorMode.cs` | Voice mode switch (Vosk) |
-| `ControlPanel.cs` · `RemoteView.cs` | Gear panel, 3D view |
-| `ZedStream/*` | WHEP receive, stereo panel / fisheye dome |
-| `Editor/BuildAndroid.cs` | Build entry point |
-| `Tools/subscriber.py` · `skeleton_viewer.py` · `mock_publisher.py` | Receive, 3D check, fake headset |
 
 ## More
 

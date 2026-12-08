@@ -8,6 +8,9 @@ the dots with two switches, and pressing it again closes the panel. Closing it o
 hides the panel; a switch that is on stays on. Both switches are **off** at every
 launch. Press a button by poking it with a fingertip, or by pointing a controller
 at it and pulling the index trigger. Both input methods work in both APKs.
+A controller ray and a cursor dot appear as soon as you aim near the panel (even
+when only the small gear is showing), and a trigger pull picks the nearest button
+within a few millimetres, so hand jitter does not cause a miss.
 
 | Switch | On | Off |
 | --- | --- | --- |
